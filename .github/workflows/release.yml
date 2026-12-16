@@ -1,0 +1,228 @@
+name: Release
+
+# Push a tag like v0.1.0 (or v0.2.0-rc.1 for a pre-release) on main to
+# publish a new image and Helm chart. See docs/releasing.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  GHCR_IMAGE: ghcr.io/hayone1/contabo-cloud-controller-manager
+  CHART_REPO: oci://ghcr.io/hayone1/charts
+  CHART_NAME: contabo-cloud-controller-manager
+
+jobs:
+  test:
+    name: Test before release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag must be on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::release tags must point at a commit on main"; exit 1; }
+      - name: Chart version must match the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          chart=charts/contabo-cloud-controller-manager/Chart.yaml
+          version=$(sed -n 's/^version: *//p' "$chart" | tr -d '"')
+          app=$(sed -n 's/^appVersion: *//p' "$chart" | tr -d '"')
+          [ "v$version" = "$TAG" ] || { echo "::error::Chart.yaml version $version does not match tag $TAG"; exit 1; }
+          [ "v$app" = "$TAG" ] || { echo "::error::Chart.yaml appVersion $app does not match tag $TAG"; exit 1; }
+          grep -q "image: ghcr.io/hayone1/contabo-cloud-controller-manager:${app}$" "$chart" || { echo "::error::Chart.yaml artifacthub.io/images tag is not $app"; exit 1; }
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false # never reuse caches when building a release
+      - run: go test -race -count=1 ./...
+
+  image:
+    name: Build, sign and push to GHCR
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless cosign signing and attestations
+      attestations: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Log in to GHCR
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+          flavor: latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=ref,event=tag
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref_name, 'v0.') }}
+            type=sha,format=long
+          labels: |
+            org.opencontainers.image.title=contabo-cloud-controller-manager
+            org.opencontainers.image.description=Kubernetes cloud controller manager for Contabo
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.documentation=https://github.com/hayone1/contabo-cloud-controller-manager#readme
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          # No build cache for releases: every release is built from scratch.
+          no-cache: true
+
+      - name: Sign with cosign (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${GHCR_IMAGE}@${DIGEST}"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.GHCR_IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  # Packages the Helm chart, pushes it to GHCR as an OCI artifact and signs
+  # it. The chart points at the image tag of the same version.
+  chart:
+    name: Push and sign the Helm chart
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless cosign signing
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Package and push
+        id: push
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
+          helm package charts/contabo-cloud-controller-manager --destination dist
+          out=$(helm push dist/*.tgz "$CHART_REPO" 2>&1)
+          echo "$out"
+          digest=$(echo "$out" | sed -n 's/^Digest: //p')
+          [ -n "$digest" ] || { echo "::error::no digest in helm push output"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Sign with cosign (keyless)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | cosign login ghcr.io --username "$GH_ACTOR" --password-stdin
+          cosign sign --yes "${CHART_REPO#oci://}/${CHART_NAME}@${DIGEST}"
+
+  github-release:
+    name: GitHub release
+    needs: [image, chart]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.image.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          CHART_DIGEST: ${{ needs.chart.outputs.digest }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prerelease=""
+          case "$TAG" in *-*|v0.*) prerelease="--prerelease" ;; esac
+          cat > notes.md <<EOF
+          **The Contabo load balancer is part of Contabo Labs and is not stable.** Contabo can change the load balancer or its API at any time, and Contabo gives no SLA.
+
+          ## Image
+
+          \`${GHCR_IMAGE}:${VERSION}\`, digest \`${DIGEST}\`, for \`linux/amd64\` and \`linux/arm64\`.
+
+          ## Helm chart
+
+          \`\`\`sh
+          helm install contabo-ccm ${CHART_REPO}/${CHART_NAME} --version ${VERSION} --namespace kube-system
+          \`\`\`
+
+          Chart digest: \`${CHART_DIGEST}\`.
+
+          ## Check the signatures
+
+          \`\`\`sh
+          cosign verify ${GHCR_IMAGE}@${DIGEST} \\
+            --certificate-identity-regexp '^https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/' \\
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          \`\`\`
+          EOF
+          # shellcheck disable=SC2086
+          gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes-file notes.md --generate-notes --verify-tag $prerelease

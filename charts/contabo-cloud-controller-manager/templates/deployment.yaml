@@ -1,0 +1,128 @@
+{{- include "ccm.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ccm.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ccm.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "ccm.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ccm.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/credentials: {{ include (print $.Template.BasePath "/api-access.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ccm.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      hostNetwork: {{ .Values.hostNetwork }}
+      {{- if .Values.hostNetwork }}
+      dnsPolicy: Default
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: cloud-controller-manager
+          image: {{ include "ccm.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --cloud-provider=contabo
+            - --cluster-name={{ .Values.clusterName }}
+            - --controllers={{ join "," .Values.controllers }}
+            - --configure-cloud-routes=false
+            - --allocate-node-cidrs=false
+            - --use-service-account-credentials=false
+            - --leader-elect=true
+            - --leader-elect-resource-namespace={{ .Release.Namespace }}
+            - --leader-elect-resource-name={{ include "ccm.fullname" . }}
+            - --secure-port={{ .Values.securePort }}
+            - --v={{ .Values.logLevel }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: CONTABO_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ include "ccm.secretName" . | quote }}, key: {{ .Values.credentials.keys.clientID | quote }} } }
+            - name: CONTABO_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ include "ccm.secretName" . | quote }}, key: {{ .Values.credentials.keys.clientSecret | quote }} } }
+            - name: CONTABO_API_USER
+              valueFrom: { secretKeyRef: { name: {{ include "ccm.secretName" . | quote }}, key: {{ .Values.credentials.keys.apiUser | quote }} } }
+            - name: CONTABO_API_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "ccm.secretName" . | quote }}, key: {{ .Values.credentials.keys.apiPassword | quote }} } }
+            - name: CONTABO_ACCEPT_LABS_CONDITIONS
+              value: {{ .Values.loadBalancer.acceptLabsConditions | toString | quote }}
+            - name: CONTABO_LOAD_BALANCER_REGION
+              value: {{ .Values.loadBalancer.region | quote }}
+            {{- with .Values.contabo.apiURL }}
+            - name: CONTABO_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.contabo.authURL }}
+            - name: CONTABO_AUTH_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: https
+              containerPort: {{ .Values.securePort }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

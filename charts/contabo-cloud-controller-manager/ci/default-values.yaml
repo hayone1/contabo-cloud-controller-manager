@@ -1,0 +1,5 @@
+credentials:
+  clientID: id
+  clientSecret: secret
+  apiUser: user@example.com
+  apiPassword: password

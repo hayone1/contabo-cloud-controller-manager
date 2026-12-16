@@ -1,0 +1,35 @@
+The Contabo cloud controller manager runs in the namespace {{ .Release.Namespace }}.
+
+Controllers: {{ join ", " .Values.controllers }}
+
+WARNING: The Contabo load balancer is part of Contabo Labs. The feature is not
+stable. Contabo can change the load balancer or its API at any time, and
+Contabo gives no SLA. During the Labs phase, an account can have only 1 load
+balancer in each location.
+{{- if not .Values.loadBalancer.acceptLabsConditions }}
+
+The controller does not create load balancers, because
+loadBalancer.acceptLabsConditions is false. To use an existing load balancer,
+put its id on the Service:
+
+  metadata:
+    annotations:
+      load-balancer.contabo.com/id: "<id of the load balancer>"
+{{- end }}
+
+Example Service:
+
+  apiVersion: v1
+  kind: Service
+  metadata:
+    name: ingress
+    annotations:
+      load-balancer.contabo.com/protocol: TLS
+  spec:
+    type: LoadBalancer
+    loadBalancerClass: contabo.com/load-balancer
+    selector: { app: ingress }
+    ports:
+      - name: https
+        port: 443
+        targetPort: 8443

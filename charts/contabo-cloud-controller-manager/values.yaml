@@ -1,0 +1,131 @@
+# Default values for contabo-cloud-controller-manager.
+
+image:
+  repository: ghcr.io/hayone1/contabo-cloud-controller-manager
+  # -- The image tag. Empty: the appVersion of the chart.
+  tag: ""
+  # -- An image digest, for example sha256:... A digest wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# -- The number of replicas. The replicas elect 1 leader, so 2 replicas give
+# a fast fail-over.
+replicaCount: 1
+
+# -- The name of the cluster. The controller puts this name into the name of
+# each load balancer that it creates: k8s-<clusterName>-<namespace>-<service>.
+clusterName: kubernetes
+
+# -- The controllers to run. "*" runs every controller: cloud-node,
+# cloud-node-lifecycle, service and contabo-load-balancer. The service
+# controller manages Services of type LoadBalancer without a
+# loadBalancerClass. The contabo-load-balancer controller manages Services
+# with loadBalancerClass "contabo.com/load-balancer". If another component
+# already manages Services without a class (for example the node IPAM of
+# Cilium), or another cloud controller manager initializes the nodes, run
+# only "contabo-load-balancer".
+controllers:
+  - "*"
+
+# Credentials of the Contabo API.
+credentials:
+  # -- The name of an existing Secret in the release namespace with the keys
+  # below. When this is empty, the chart creates a Secret from the values
+  # below.
+  existingSecret: ""
+  keys:
+    clientID: client-id
+    clientSecret: client-secret
+    apiUser: api-user
+    apiPassword: api-password
+  # -- Only for a Secret that the chart creates. Do not put real credentials
+  # into a values file that you commit.
+  clientID: ""
+  clientSecret: ""
+  apiUser: ""
+  apiPassword: ""
+
+contabo:
+  # -- The URL of the Contabo API. Empty: https://api.contabo.com.
+  apiURL: ""
+  # -- The URL of the token endpoint. Empty: the Contabo default.
+  authURL: ""
+
+loadBalancer:
+  # -- Set to true to let the controller create load balancers. With true,
+  # you accept the no-SLA notice of Contabo Labs and the general terms of
+  # Contabo. The controller can always adopt an existing load balancer with
+  # the annotation load-balancer.contabo.com/id.
+  acceptLabsConditions: false
+  # -- The location of new load balancers. During the Labs phase, the only
+  # location is EU.
+  region: EU
+
+# -- The port of the health and metrics server (HTTPS).
+securePort: 10258
+
+# -- Use the network of the node. Set this to true when the network plugin
+# needs the controller before it can start pods, for example when the nodes
+# start with the taint node.cloudprovider.kubernetes.io/uninitialized and no
+# other component removes it. With true, securePort must be free on the node.
+hostNetwork: false
+
+# -- The log level (klog verbosity).
+logLevel: 2
+
+# -- More arguments for the controller manager.
+extraArgs: []
+
+# -- More environment variables.
+extraEnv: []
+
+serviceAccount:
+  # -- The name of the ServiceAccount. Empty: the full name of the release.
+  name: ""
+  annotations: {}
+
+priorityClassName: system-cluster-critical
+
+podLabels: {}
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+nodeSelector: {}
+
+# -- The controller must run before the nodes are initialized, also on
+# control plane nodes.
+tolerations:
+  - key: node.cloudprovider.kubernetes.io/uninitialized
+    value: "true"
+    effect: NoSchedule
+  - key: node-role.kubernetes.io/control-plane
+    effect: NoSchedule
+  - key: CriticalAddonsOnly
+    operator: Exists
+  - key: node.kubernetes.io/not-ready
+    effect: NoSchedule
+
+affinity: {}

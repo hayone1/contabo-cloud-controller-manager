@@ -1,0 +1,9 @@
+replicaCount: 2
+clusterName: test
+controllers: [contabo-load-balancer]
+credentials:
+  existingSecret: contabo-api
+loadBalancer:
+  acceptLabsConditions: true
+hostNetwork: true
+extraArgs: [--node-monitor-period=10s]

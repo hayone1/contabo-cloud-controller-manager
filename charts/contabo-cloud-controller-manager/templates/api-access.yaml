@@ -1,0 +1,15 @@
+{{- if not .Values.credentials.existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "ccm.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ccm.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.credentials.keys.clientID }}: {{ .Values.credentials.clientID | quote }}
+  {{ .Values.credentials.keys.clientSecret }}: {{ .Values.credentials.clientSecret | quote }}
+  {{ .Values.credentials.keys.apiUser }}: {{ .Values.credentials.apiUser | quote }}
+  {{ .Values.credentials.keys.apiPassword }}: {{ .Values.credentials.apiPassword | quote }}
+{{- end }}
