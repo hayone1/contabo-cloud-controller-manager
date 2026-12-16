@@ -9,7 +9,7 @@
 # Base images are pinned by digest so a build today and a build next month
 # use the exact same bytes. Dependabot opens a PR when a new digest ships.
 
-ARG GO_IMAGE=golang:1.27-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb
+ARG GO_IMAGE=golang:1.27-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
