@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 (not released yet)
+## v0.1.0 (2026-12-16)
 
 This release is the first release of the Contabo cloud controller manager.
 
