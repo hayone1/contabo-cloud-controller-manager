@@ -36,7 +36,7 @@ func newFakeAPI() *fakeAPI {
 			Region: "EU", DataCenter: "European Union 2", ProductID: "V92", Status: "running",
 		}
 		instance.IPConfig.V4.IP = ip
-		instance.IPConfig.V6.IP = fmt.Sprintf("2001:db8::%d", i+1)
+		instance.IPConfig.V6.IP = fmt.Sprintf("2001:0db8:0000:0000:0000:0000:0000:000%d", i+1)
 		f.instances = append(f.instances, instance)
 	}
 	member := contabo.PrivateNetworkMember{InstanceID: 100}

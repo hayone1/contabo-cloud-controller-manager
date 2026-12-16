@@ -222,13 +222,15 @@ func nodeAddresses(nodeName string, instance contabo.Instance, privateIPs []stri
 	for _, ip := range privateIPs {
 		addresses = append(addresses, v1.NodeAddress{Type: v1.NodeInternalIP, Address: ip})
 	}
-	if v4 := instance.IPConfig.V4.IP; v4 != "" {
+	if v4 := normalizeIP(instance.IPConfig.V4.IP); v4 != "" {
 		if len(privateIPs) == 0 {
 			addresses = append(addresses, v1.NodeAddress{Type: v1.NodeInternalIP, Address: v4})
 		}
 		addresses = append(addresses, v1.NodeAddress{Type: v1.NodeExternalIP, Address: v4})
 	}
-	if v6 := instance.IPConfig.V6.IP; v6 != "" {
+	// Contabo writes IPv6 addresses in the long form, for example
+	// 2a02:c207:2373:4097:0000:0000:0000:0001. Kubernetes uses the short form.
+	if v6 := normalizeIP(instance.IPConfig.V6.IP); v6 != "" {
 		addresses = append(addresses, v1.NodeAddress{Type: v1.NodeExternalIP, Address: v6})
 	}
 	return addresses
