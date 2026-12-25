@@ -1,0 +1,17 @@
+credentials:
+  clientID: id
+  clientSecret: secret
+  apiUser: user@example.com
+  apiPassword: password
+talos:
+  existingSecret: talos
+config:
+  cluster: test
+  privateNetworkId: 62739
+  firewallId: 00000000-0000-0000-0000-000000000000
+  nodeGroups:
+    - name: v154-eu
+      productId: V154
+      maxSize: 1
+      capacity: { cpu: "6", memory: 12Gi }
+  install: { talosVersion: v1.14.5 }

@@ -1,0 +1,11 @@
+The autoscaler runs in the namespace {{ .Release.Namespace }}.
+
+Watch the machines:   kubectl -n {{ .Release.Namespace }} get contabomachines -o wide
+Read the logs:        kubectl -n {{ .Release.Namespace }} logs deployment/{{ include "cas.fullname" . }} -c provider
+
+Put a server into the shared pool with the 2 Contabo tags cas-pool and cas-free.
+The autoscaler erases a server of the pool before each use.
+{{- if ((.Values.config.orders).enabled) }}
+
+WARNING: orders are on. The autoscaler can buy servers on your Contabo account.
+{{- end }}

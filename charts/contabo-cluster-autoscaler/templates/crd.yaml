@@ -1,0 +1,68 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: contabomachines.autoscaler.contabo.com
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+  annotations:
+    # A deleted definition deletes every ContaboMachine, and a deleted
+    # ContaboMachine gives its server back. So an uninstall keeps both.
+    helm.sh/resource-policy: keep
+spec:
+  group: autoscaler.contabo.com
+  scope: Namespaced
+  names:
+    kind: ContaboMachine
+    listKind: ContaboMachineList
+    plural: contabomachines
+    singular: contabomachine
+    shortNames: [cbm]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - { name: Group, type: string, jsonPath: .spec.nodeGroup }
+        - { name: Phase, type: string, jsonPath: .status.phase }
+        - { name: Server, type: integer, jsonPath: .status.instanceID }
+        - { name: Node, type: string, jsonPath: .status.nodeName }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp }
+        - { name: Message, type: string, jsonPath: .status.message, priority: 1 }
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: ContaboMachine is one node of an autoscaled node group. The autoscaler makes and deletes these objects.
+          required: [spec]
+          properties:
+            apiVersion: { type: string }
+            kind: { type: string }
+            metadata: { type: object }
+            spec:
+              type: object
+              required: [nodeGroup]
+              properties:
+                nodeGroup:
+                  type: string
+                  description: The name of the node group in the configuration.
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: nodeGroup cannot change
+            status:
+              type: object
+              description: The memory of the provider. After a crash, the provider continues from here.
+              properties:
+                phase: { type: string, description: "Empty, Claiming, Preparing, Installing, Joining, Ready or Failed." }
+                instanceID: { type: integer, format: int64, description: The Contabo instance of the machine. }
+                claimToken: { type: string, description: The display name that proves that the instance belongs to this machine. }
+                nodeName: { type: string }
+                orderedAt: { type: string, format: date-time, description: The time right before the provider sent an order. }
+                phaseSince: { type: string, format: date-time }
+                installs: { type: integer, description: The number of installations for this machine. }
+                configured: { type: boolean, description: True when the instance received the worker configuration. }
+                quarantine: { type: boolean, description: True when the instance failed too often. }
+                wipe: { type: string, description: "The state of the wipe during a release: empty, reset, reinstall or done." }
+                wipeAt: { type: string, format: date-time }
+                errorCode: { type: string }
+                message: { type: string }

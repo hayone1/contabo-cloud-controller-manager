@@ -1,0 +1,137 @@
+# Default values for contabo-cluster-autoscaler.
+
+# The image of the Contabo provider.
+image:
+  repository: ghcr.io/hayone1/contabo-cloud-controller-manager
+  # -- The image tag. Empty: the appVersion of the chart.
+  tag: ""
+  # -- An image digest, for example sha256:... A digest wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# -- The configuration of the provider. docs/autoscaler.md describes every
+# setting. The settings cluster, privateNetworkId, firewallId, nodeGroups and
+# install.talosVersion are required.
+config: {}
+  # cluster: my-cluster
+  # region: EU
+  # privateNetworkId: 12345
+  # firewallId: 00000000-0000-0000-0000-000000000000
+  # dryRun: false
+  # nodeGroups:
+  #   - name: v154-eu
+  #     productId: V154
+  #     minSize: 0
+  #     maxSize: 2
+  #     capacity: { cpu: "6", memory: 12Gi, ephemeral-storage: 200Gi }
+  #     reserved: { cpu: 50m, memory: 900Mi }
+  #     labels: {}
+  #     taints: []
+  # pool:
+  #   maxServers: 3
+  # orders:
+  #   enabled: false
+  # cancelPolicy: immediate
+  # install:
+  #   talosVersion: v1.14.5
+
+# Credentials of the Contabo API.
+credentials:
+  # -- The name of an existing Secret in the release namespace with the keys
+  # below. When this is empty, the chart creates a Secret from the values
+  # below.
+  existingSecret: ""
+  keys:
+    clientID: client-id
+    clientSecret: client-secret
+    apiUser: api-user
+    apiPassword: api-password
+  # -- Only for a Secret that the chart creates. Do not put real credentials
+  # into a values file that you commit.
+  clientID: ""
+  clientSecret: ""
+  apiUser: ""
+  apiPassword: ""
+
+talos:
+  # -- The name of an existing Secret in the release namespace with the keys
+  # below. This Secret gives full access to the nodes, so only the autoscaler
+  # must be able to read the Secret.
+  existingSecret: ""
+  keys:
+    # -- The Talos worker configuration of the cluster.
+    workerConfig: worker.yaml
+    # -- A talosconfig with the role os:admin. The autoscaler uses the
+    # talosconfig only to erase a released server. Without this key, the
+    # autoscaler erases a server with a reinstall, which takes longer.
+    talosconfig: talosconfig
+
+clusterAutoscaler:
+  image:
+    repository: registry.k8s.io/autoscaling/cluster-autoscaler
+    # -- Use the version with the same minor version as your cluster.
+    tag: v1.36.2
+    digest: ""
+    pullPolicy: IfNotPresent
+  # -- Flags of the Cluster Autoscaler without the leading hyphens.
+  args:
+    # A new node needs about 5 minutes, and up to 3 installations.
+    max-node-provision-time: 40m
+    # A released server costs nothing more, but each reuse needs an
+    # installation. So a node must be idle for a while first.
+    scale-down-unneeded-time: 30m
+    scale-down-delay-after-add: 30m
+    enforce-node-group-min-size: true
+  resources:
+    requests:
+      cpu: 20m
+      memory: 128Mi
+    limits:
+      memory: 600Mi
+
+# -- The log level (klog verbosity) of both containers.
+logLevel: 2
+
+serviceAccount:
+  # -- The name of the ServiceAccount. Empty: the full name of the release.
+  name: ""
+  annotations: {}
+
+priorityClassName: system-cluster-critical
+
+podLabels: {}
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# Resources of the provider.
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+nodeSelector: {}
+
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    effect: NoSchedule
+  - key: CriticalAddonsOnly
+    operator: Exists

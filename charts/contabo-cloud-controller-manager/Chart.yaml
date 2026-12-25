@@ -2,9 +2,9 @@ apiVersion: v2
 name: contabo-cloud-controller-manager
 description: Kubernetes cloud controller manager for Contabo. It sets the provider ID, the addresses and the location of nodes, and it manages Services of type LoadBalancer on the Contabo load balancer. The load balancer is part of Contabo Labs and is not stable.
 type: application
-# The chart version and the app version move together: chart 0.1.0 runs image 0.1.0.
-version: 0.1.0
-appVersion: "0.1.0"
+# The chart version and the app version move together: chart 0.2.0 runs image 0.2.0.
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/hayone1/contabo-cloud-controller-manager
 sources:
@@ -23,7 +23,7 @@ annotations:
   artifacthub.io/prerelease: "true"
   artifacthub.io/images: |
     - name: contabo-cloud-controller-manager
-      image: ghcr.io/hayone1/contabo-cloud-controller-manager:0.1.0
+      image: ghcr.io/hayone1/contabo-cloud-controller-manager:0.2.0
       platforms:
         - linux/amd64
         - linux/arm64

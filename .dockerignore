@@ -5,6 +5,7 @@
 !go.sum
 !cmd/
 !internal/
+!api/
 cmd/**/*_test.go
 internal/**/*_test.go
 internal/contabo/contabotest/

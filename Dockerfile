@@ -23,6 +23,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download && go mod verify
 
+COPY api ./api
 COPY cmd ./cmd
 COPY internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -30,7 +31,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFLAGS=-buildvcs=false \
     go build -trimpath \
       -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-      -o /out/contabo-cloud-controller-manager ./cmd/contabo-cloud-controller-manager
+      -o /out/ ./cmd/contabo-cloud-controller-manager ./cmd/contabo-autoscaler-provider
 
 FROM ${RUNTIME_IMAGE}
 ARG VERSION=dev
@@ -44,7 +45,9 @@ LABEL org.opencontainers.image.title="contabo-cloud-controller-manager" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 
-COPY --from=build /out/contabo-cloud-controller-manager /contabo-cloud-controller-manager
+# The image holds 2 programs. The chart contabo-cluster-autoscaler starts
+# /contabo-autoscaler-provider instead of the entry point.
+COPY --from=build /out/ /
 
 # 65532 is the "nonroot" user that distroless ships with.
 USER 65532:65532
