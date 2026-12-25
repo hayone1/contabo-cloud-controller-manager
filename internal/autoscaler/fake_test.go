@@ -54,6 +54,7 @@ type fakeAPI struct {
 	firewalls map[string][]int64
 	nextID    int64
 	calls     []string // every call that changes something
+	orders    []contabo.InstanceOrder
 
 	createErr   error // the next order returns this error
 	createLost  bool  // with createErr: Contabo still made the server
@@ -141,6 +142,7 @@ func (f *fakeAPI) CreateInstance(_ context.Context, o contabo.InstanceOrder) (in
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.change("create %s", o.ProductID)
+	f.orders = append(f.orders, o)
 	if err := f.createErr; err != nil {
 		f.createErr = nil
 		if !f.createLost {

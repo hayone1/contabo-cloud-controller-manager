@@ -178,6 +178,17 @@ func TestOrder(t *testing.T) {
 			t.Errorf("%+v", m.Status)
 		}
 	})
+	t.Run("the private networking add-on fits the product family", func(t *testing.T) {
+		// Contabo drops an add-on id of the other family without an error.
+		for product, addOn := range map[string]int64{"V154": 1477, "V91": 1477, "V8": 1489, "V9": 1489, "V10": 1489, "V11": 1489, "V16": 1489} {
+			e := order(t)
+			e.r.Config.NodeGroups[0].ProductID = product
+			e.until(e.machine().Name, v1alpha1.PhaseReady)
+			if len(e.api.orders) != 1 || len(e.api.orders[0].AddOns.AddOnsIDs) != 1 || e.api.orders[0].AddOns.AddOnsIDs[0].ID != addOn {
+				t.Errorf("%s needs the add-on %d: %+v", product, addOn, e.api.orders)
+			}
+		}
+	})
 	t.Run("pool limit", func(t *testing.T) {
 		e := order(t)
 		for id := range int64(3) {

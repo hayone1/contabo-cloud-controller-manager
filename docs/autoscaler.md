@@ -219,6 +219,7 @@ After an error, the Cluster Autoscaler deletes the machine and tries again later
 
 - The autoscaler works only with Talos Linux.
 - One node group holds servers of one product in one region.
+- All live tests used Cloud VPS servers. Nobody has tested the autoscaler with dedicated servers (VDS, the products `V8`, `V9`, `V10`, `V11` and `V16`). The autoscaler orders the private networking add-on `1489` for a VDS and the add-on `1477` for a Cloud VPS, because Contabo drops an add-on id of the other product family without an error. A server that you add to the pool yourself needs the add-on of its own family. Before you use a VDS node group, check that the autoscaler can take back a cancellation of a VDS, and compare `install.disk` with the name of the disk.
 - The autoscaler removes all file systems from a released server, but the autoscaler does not write over every block of the disk. Share a pool only between clusters whose administrators trust each other.
 - Do not keep data only on the disk of an autoscaler node, for example a Longhorn replica. The autoscaler erases the disk when the node leaves the cluster. Give the node group a taint to keep such pods away.
 - Do not send public traffic to an autoscaler node. The nodes and their public addresses change.
