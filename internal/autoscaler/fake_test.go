@@ -58,6 +58,7 @@ type fakeAPI struct {
 	createErr   error // the next order returns this error
 	createLost  bool  // with createErr: Contabo still made the server
 	revokeErr   error
+	revokeLag   int // the first calls have no effect yet
 	paidThrough string
 }
 
@@ -191,6 +192,10 @@ func (f *fakeAPI) RevokeServerCancellation(_ context.Context, tenant string, id 
 	f.change("revoke %s %d", tenant, id)
 	if f.revokeErr != nil {
 		return f.revokeErr
+	}
+	if f.revokeLag > 0 {
+		f.revokeLag--
+		return nil
 	}
 	f.instances[id].CancelDate = nil
 	return nil

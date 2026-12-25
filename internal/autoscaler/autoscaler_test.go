@@ -267,6 +267,18 @@ func TestRevokeFails(t *testing.T) {
 	}
 }
 
+// In a live test, Contabo still showed the cancel date right after the revoke.
+func TestRevokeIsVisibleLater(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	day := cancelDay
+	e.api.addServer(1, tagPool, tagFree).CancelDate = &day
+	e.api.revokeLag = 2
+	m := e.until(e.machine().Name, v1alpha1.PhaseReady)
+	if m.Status.InstanceID != 1 || e.api.instances[1].Cancelled() || e.api.called("reinstall") != 1 {
+		t.Errorf("%+v %v", m.Status, e.api.calls)
+	}
+}
+
 func TestResetFailsThenReinstall(t *testing.T) {
 	e := newEnv(t, "codejourney", nil, nil)
 	e.api.addServer(1, tagPool, tagFree)
