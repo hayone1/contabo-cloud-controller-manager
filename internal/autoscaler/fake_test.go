@@ -169,14 +169,6 @@ func (f *fakeAPI) ReinstallInstance(_ context.Context, id int64, _, userData str
 	return err
 }
 
-func (f *fakeAPI) StopInstance(_ context.Context, id int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.change("stop %d", id)
-	f.instances[id].Status = "stopped"
-	return nil
-}
-
 func (f *fakeAPI) CancelInstance(_ context.Context, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -308,6 +300,10 @@ func (f *fakeAPI) UnassignPrivateNetwork(_ context.Context, network, id int64) e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.change("network %d -%d", id, network)
+	// In a live test, Contabo started a stopped server here.
+	if i, ok := f.instances[id]; ok && slices.Contains(f.networks[network], id) {
+		i.Status = "running"
+	}
 	f.networks[network] = slices.DeleteFunc(f.networks[network], func(m int64) bool { return m == id })
 	return nil
 }

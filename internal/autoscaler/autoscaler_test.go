@@ -2,6 +2,7 @@ package autoscaler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -223,7 +224,7 @@ func TestOrder(t *testing.T) {
 		}
 		e.delete(name)
 		e.until(name, "gone")
-		if id := e.api.nextID; !e.api.hasTag(id, tagPool) || !e.api.hasTag(id, tagFree) || !e.api.instances[id].Cancelled() || e.api.instances[id].Status != "stopped" {
+		if id := e.api.nextID; !e.api.hasTag(id, tagPool) || !e.api.hasTag(id, tagFree) || !e.api.instances[id].Cancelled() || e.api.called(fmt.Sprintf("reinstall %d talos=false", id)) != 1 {
 			t.Errorf("the bought server is lost: %v", e.api.calls)
 		}
 	})
@@ -251,6 +252,12 @@ func TestQuarantine(t *testing.T) {
 	}
 	e.delete(m.Name)
 	e.until(m.Name, "gone")
+	// Talos in maintenance mode must not stay on a server without a firewall.
+	wiped := slices.Index(e.api.calls, "reinstall 1 talos=false")
+	open := slices.IndexFunc(e.api.calls[max(wiped, 0):], func(c string) bool { return strings.HasPrefix(c, "firewall 1 -") })
+	if wiped < 0 || open < 0 {
+		t.Errorf("the provider must remove Talos before the server leaves the firewall: %v", e.api.calls)
+	}
 	if e.api.hasTag(1, tagFree) || len(e.api.tags["cas-cluster-codejourney"]) != 0 || !e.api.hasTag(1, tagQuarantine) {
 		t.Errorf("a server in quarantine must not become free: %v", e.api.tags)
 	}

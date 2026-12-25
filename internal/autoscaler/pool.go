@@ -37,7 +37,6 @@ type API interface {
 	CreateInstance(ctx context.Context, order contabo.InstanceOrder) (int64, error)
 	SetDisplayName(ctx context.Context, id int64, name string) error
 	ReinstallInstance(ctx context.Context, id int64, imageID, userData string) error
-	StopInstance(ctx context.Context, id int64) error
 	CancelInstance(ctx context.Context, id int64) error
 	RevokeServerCancellation(ctx context.Context, tenantID string, id int64) error
 	GetServerSubscription(ctx context.Context, tenantID string, id int64) (contabo.ServerSubscription, error)

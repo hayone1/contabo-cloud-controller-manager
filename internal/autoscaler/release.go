@@ -124,18 +124,12 @@ func (r *Reconciler) wipe(ctx context.Context, m *v1alpha1.ContaboMachine, i con
 	passed := r.since(m.Status.WipeAt)
 	switch m.Status.Wipe {
 	case "":
-		if !m.Status.Configured {
-			// The server never received a secret. Talos in maintenance mode
-			// accepts a configuration from anyone, so the server must not
-			// keep running without the firewall.
-			if i.Status == "running" {
-				if err := r.API.StopInstance(ctx, id); err != nil {
-					return 0, err
-				}
-			}
-			return 0, set(wipeDone)
-		}
-		if r.Talos.CanReset() && i.Status == "running" {
+		// A server without a configuration has no secret, but Talos can wait in
+		// maintenance mode and accept a configuration from anyone. Turning the
+		// server off is not enough: Contabo starts a stopped server when the
+		// server leaves the private network. The reinstall removes Talos while
+		// the firewall still protects the server.
+		if m.Status.Configured && r.Talos.CanReset() && i.Status == "running" {
 			err := r.Talos.Reset(ctx, i.IPConfig.V4.IP)
 			if err == nil {
 				return poll, set(wipeReset)

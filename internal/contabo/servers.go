@@ -158,12 +158,6 @@ func (c *Client) ReinstallInstance(ctx context.Context, id int64, imageID, userD
 	return err
 }
 
-// StopInstance turns an instance off.
-func (c *Client) StopInstance(ctx context.Context, id int64) error {
-	_, err := c.do(ctx, "stopInstance", http.MethodPost, instancePath(id)+"/actions/stop", nil, nil)
-	return err
-}
-
 // CancelInstance cancels an instance at the end of the paid period. An
 // instance that is already cancelled is not an error.
 func (c *Client) CancelInstance(ctx context.Context, id int64) error {
