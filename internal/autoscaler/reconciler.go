@@ -448,16 +448,16 @@ func (r *Reconciler) again(ctx context.Context, m *v1alpha1.ContaboMachine, reas
 
 // lost handles an instance that is gone or that another cluster took.
 func (r *Reconciler) lost(ctx context.Context, m *v1alpha1.ContaboMachine, cause error) (time.Duration, error) {
-	if errors.Is(cause, errNotVisible) {
+	switch {
+	case errors.Is(cause, errNotVisible):
 		return 30 * time.Second, nil
-	}
-	if errors.Is(cause, errLost) {
+	case errors.Is(cause, errLost):
 		if err := r.pool().removeTag(ctx, m.Status.InstanceID, clusterTag(r.Config.Cluster)); err != nil {
 			return 0, err
 		}
-	} else if !errors.Is(cause, errGone) {
+	case !errors.Is(cause, errGone):
 		return 0, cause
-	} else if ordered(m) {
+	case ordered(m):
 		// A new try could buy a second server, so the machine keeps the time
 		// of the order and gives up.
 		return 0, r.fail(ctx, m, codeOrderRefused, fmt.Sprintf("the ordered server %d disappeared", m.Status.InstanceID))
