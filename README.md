@@ -186,11 +186,15 @@ You need Go and, for the chart, Helm.
 ```sh
 make test        # run the unit tests
 make lint        # run gofmt, go vet and golangci-lint
-make chart-lint  # check the Helm chart
-make build       # build the binary into ./bin
+make chart-lint  # check the Helm charts
+make build       # build the binaries into ./bin
 ```
 
 The unit tests use a fake Contabo API. The tests need no Contabo account.
+
+## Cluster autoscaler
+
+This repository also holds the Contabo provider of the [Kubernetes Cluster Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler). The autoscaler adds and removes worker nodes of a Talos cluster. The autoscaler uses servers again that are already paid for, and buys a new server only when you allow orders. The Helm chart `contabo-cluster-autoscaler` installs the autoscaler. The chart does not need the cloud controller manager. The page [Cluster autoscaler for Contabo](docs/autoscaler.md) explains the installation and every setting.
 
 ## License
 
