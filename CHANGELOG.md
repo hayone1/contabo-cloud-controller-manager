@@ -1,8 +1,8 @@
 # Changelog
 
-## v0.2.0 (not released yet)
+## v0.2.0 (2026-12-25)
 
-This release adds a cluster autoscaler for Talos clusters. The cloud controller manager does not change.
+This release adds a cluster autoscaler for Talos clusters. The cloud controller manager only gets newer libraries.
 
 ### Features
 
@@ -11,6 +11,7 @@ This release adds a cluster autoscaler for Talos clusters. The cloud controller 
 - When a cluster releases a server, the autoscaler erases the disk, cancels the server and marks the server as free. When a cluster needs the server again, the autoscaler takes back the cancellation.
 - The autoscaler can buy servers. Orders are off by default. The settings `pool.maxServers` and `orders.maxPerDay` limit the orders.
 - With `dryRun: true`, the autoscaler only shows its plan.
+- All live tests used Cloud VPS servers. Nobody has tested the autoscaler with dedicated servers (VDS).
 
 ## v0.1.0 (2026-12-16)
 
