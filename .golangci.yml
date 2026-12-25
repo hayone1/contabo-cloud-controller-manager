@@ -1,7 +1,7 @@
 version: "2"
 
 run:
-  timeout: 5m
+  timeout: 10m
 
 linters:
   default: standard
@@ -30,6 +30,8 @@ linters:
           disabled: true
     misspell:
       locale: US
+      # The Contabo API uses the British spelling.
+      ignore-rules: [cancelled, cancelling]
   exclusions:
     generated: lax
     presets:

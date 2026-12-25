@@ -16,6 +16,7 @@ env:
   GHCR_IMAGE: ghcr.io/hayone1/contabo-cloud-controller-manager
   CHART_REPO: oci://ghcr.io/hayone1/charts
   CHART_NAME: contabo-cloud-controller-manager
+  AUTOSCALER_CHART_NAME: contabo-cluster-autoscaler
 
 jobs:
   test:
@@ -42,12 +43,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          chart=charts/contabo-cloud-controller-manager/Chart.yaml
-          version=$(sed -n 's/^version: *//p' "$chart" | tr -d '"')
-          app=$(sed -n 's/^appVersion: *//p' "$chart" | tr -d '"')
-          [ "v$version" = "$TAG" ] || { echo "::error::Chart.yaml version $version does not match tag $TAG"; exit 1; }
-          [ "v$app" = "$TAG" ] || { echo "::error::Chart.yaml appVersion $app does not match tag $TAG"; exit 1; }
-          grep -q "image: ghcr.io/hayone1/contabo-cloud-controller-manager:${app}$" "$chart" || { echo "::error::Chart.yaml artifacthub.io/images tag is not $app"; exit 1; }
+          for chart in charts/*/Chart.yaml; do
+            version=$(sed -n 's/^version: *//p' "$chart" | tr -d '"')
+            app=$(sed -n 's/^appVersion: *//p' "$chart" | tr -d '"')
+            [ "v$version" = "$TAG" ] || { echo "::error::$chart version $version does not match tag $TAG"; exit 1; }
+            [ "v$app" = "$TAG" ] || { echo "::error::$chart appVersion $app does not match tag $TAG"; exit 1; }
+            grep -q "image: ghcr.io/hayone1/contabo-cloud-controller-manager:${app}$" "$chart" || { echo "::error::$chart artifacthub.io/images tag is not $app"; exit 1; }
+          done
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -132,10 +134,10 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-  # Packages the Helm chart, pushes it to GHCR as an OCI artifact and signs
-  # it. The chart points at the image tag of the same version.
+  # Packages the Helm charts, pushes them to GHCR as OCI artifacts and signs
+  # them. The charts point at the image tag of the same version.
   chart:
-    name: Push and sign the Helm chart
+    name: Push and sign the Helm charts
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -145,6 +147,7 @@ jobs:
       id-token: write # keyless cosign signing
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      autoscaler-digest: ${{ steps.push.outputs.autoscaler-digest }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -162,21 +165,27 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
-          helm package charts/contabo-cloud-controller-manager --destination dist
-          out=$(helm push dist/*.tgz "$CHART_REPO" 2>&1)
-          echo "$out"
-          digest=$(echo "$out" | sed -n 's/^Digest: //p')
-          [ -n "$digest" ] || { echo "::error::no digest in helm push output"; exit 1; }
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          push() {
+            helm package "charts/$1" --destination "dist/$1"
+            out=$(helm push "dist/$1"/*.tgz "$CHART_REPO" 2>&1)
+            echo "$out"
+            digest=$(echo "$out" | sed -n 's/^Digest: //p')
+            [ -n "$digest" ] || { echo "::error::no digest in helm push output"; exit 1; }
+            echo "$2=$digest" >> "$GITHUB_OUTPUT"
+          }
+          push "$CHART_NAME" digest
+          push "$AUTOSCALER_CHART_NAME" autoscaler-digest
       - name: Sign with cosign (keyless)
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+          AUTOSCALER_DIGEST: ${{ steps.push.outputs.autoscaler-digest }}
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | cosign login ghcr.io --username "$GH_ACTOR" --password-stdin
           cosign sign --yes "${CHART_REPO#oci://}/${CHART_NAME}@${DIGEST}"
+          cosign sign --yes "${CHART_REPO#oci://}/${AUTOSCALER_CHART_NAME}@${AUTOSCALER_DIGEST}"
 
   github-release:
     name: GitHub release
@@ -196,6 +205,7 @@ jobs:
           VERSION: ${{ needs.image.outputs.version }}
           DIGEST: ${{ needs.image.outputs.digest }}
           CHART_DIGEST: ${{ needs.chart.outputs.digest }}
+          AUTOSCALER_CHART_DIGEST: ${{ needs.chart.outputs.autoscaler-digest }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -208,13 +218,15 @@ jobs:
 
           \`${GHCR_IMAGE}:${VERSION}\`, digest \`${DIGEST}\`, for \`linux/amd64\` and \`linux/arm64\`.
 
-          ## Helm chart
+          ## Helm charts
 
           \`\`\`sh
           helm install contabo-ccm ${CHART_REPO}/${CHART_NAME} --version ${VERSION} --namespace kube-system
           \`\`\`
 
           Chart digest: \`${CHART_DIGEST}\`.
+
+          The second chart, \`${CHART_REPO}/${AUTOSCALER_CHART_NAME}\`, installs the cluster autoscaler. The page [docs/autoscaler.md](https://github.com/${REPO}/blob/${TAG}/docs/autoscaler.md) explains the settings. Chart digest: \`${AUTOSCALER_CHART_DIGEST}\`.
 
           ## Check the signatures
 

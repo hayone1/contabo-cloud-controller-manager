@@ -47,6 +47,7 @@ type pagination struct {
 
 // Instance is a VPS or a VDS of the account.
 type Instance struct {
+	TenantID    string   `json:"tenantId"`
 	InstanceID  Number   `json:"instanceId"`
 	Name        string   `json:"name"`
 	DisplayName string   `json:"displayName"`
@@ -55,12 +56,22 @@ type Instance struct {
 	ProductID   string   `json:"productId"`
 	Status      string   `json:"status"`
 	IPConfig    IPConfig `json:"ipConfig"`
+	// CreatedDate is an RFC 3339 time.
+	CreatedDate string `json:"createdDate"`
+	// CancelDate is the day on which Contabo deletes the instance, for
+	// example 2027-01-24. The date is empty when the instance is not cancelled.
+	CancelDate *string `json:"cancelDate"`
 }
+
+// Cancelled reports whether the instance has a cancel date.
+func (i Instance) Cancelled() bool { return i.CancelDate != nil && *i.CancelDate != "" }
 
 // IPConfig holds the main public addresses of an instance.
 type IPConfig struct {
 	V4 struct {
-		IP string `json:"ip"`
+		IP          string `json:"ip"`
+		Gateway     string `json:"gateway"`
+		NetmaskCIDR Number `json:"netmaskCidr"`
 	} `json:"v4"`
 	V6 struct {
 		IP string `json:"ip"`
@@ -77,7 +88,10 @@ type PrivateNetwork struct {
 
 // PrivateNetworkMember is an instance in a private network.
 type PrivateNetworkMember struct {
-	InstanceID      Number `json:"instanceId"`
+	InstanceID Number `json:"instanceId"`
+	// Status is "ok", or "reinstall" when the instance needs a new
+	// installation before the private interface works.
+	Status          string `json:"status"`
 	PrivateIPConfig struct {
 		V4 []struct {
 			IP string `json:"ip"`

@@ -1,0 +1,32 @@
+credentials:
+  existingSecret: contabo-api
+talos:
+  existingSecret: talos
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+config:
+  cluster: test
+  region: EU
+  privateNetworkId: 62739
+  firewallId: 00000000-0000-0000-0000-000000000000
+  dryRun: true
+  nodeGroups:
+    - name: v154-eu
+      productId: V154
+      minSize: 0
+      maxSize: 2
+      capacity: { cpu: "6", memory: 12Gi, ephemeral-storage: 200Gi }
+      reserved: { cpu: 50m, memory: 512Mi }
+      labels: { example.com/tier: burst }
+      taints: [{ key: burst, value: "true", effect: NoSchedule }]
+  pool: { maxServers: 3, minRemainingTime: 48h, claimSettleTime: 15s }
+  orders: { enabled: true, maxPerDay: 1, period: 1 }
+  cancelPolicy: beforeRenewal
+  renewalMargin: 72h
+  install:
+    talosVersion: v1.14.5
+    extensions: [siderolabs/iscsi-tools]
+    kernelArgs: [console=ttyS0]
+clusterAutoscaler:
+  args:
+    expander: least-waste

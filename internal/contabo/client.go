@@ -1,6 +1,6 @@
 // Package contabo is a small client for the parts of the Contabo API that
-// the cloud controller manager needs: instances, private networks, load
-// balancers and subscriptions. It handles login, the x-request-id header,
+// the cloud controller manager and the autoscaler provider need: instances,
+// tags, private networks, firewalls, load balancers and subscriptions. It handles login, the x-request-id header,
 // pagination, rate limits and retries.
 //
 // The code for login, retries and pagination comes from
@@ -141,6 +141,13 @@ func (c *Client) paginate(ctx context.Context, op, path string, query url.Values
 
 // do sends one API request with retries and returns the response body.
 func (c *Client) do(ctx context.Context, op, method, path string, query url.Values, in any) ([]byte, error) {
+	return c.doRetry(ctx, op, method, path, query, in, c.maxRetries)
+}
+
+// doRetry is do with its own number of retries. A request that must not run
+// twice, for example an order, uses 0 retries: after a timeout, nobody knows
+// whether Contabo received the first request.
+func (c *Client) doRetry(ctx context.Context, op, method, path string, query url.Values, in any, maxRetries int) ([]byte, error) {
 	var payload []byte
 	if in != nil {
 		var err error
@@ -169,7 +176,7 @@ func (c *Client) do(ctx context.Context, op, method, path string, query url.Valu
 			attempt--
 			continue
 		}
-		if !IsTemporary(err) || ctx.Err() != nil || attempt >= c.maxRetries {
+		if !IsTemporary(err) || ctx.Err() != nil || attempt >= maxRetries {
 			return nil, err
 		}
 

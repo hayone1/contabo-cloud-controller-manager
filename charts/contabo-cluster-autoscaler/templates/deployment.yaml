@@ -1,0 +1,138 @@
+{{- include "cas.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cas.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+spec:
+  # The 2 containers talk over the loopback address, so the leader of both
+  # must be in the same pod.
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "cas.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cas.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/credentials: {{ include (print $.Template.BasePath "/api-access.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "cas.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: provider
+          image: {{ include "cas.image" (dict "repository" .Values.image.repository "digest" .Values.image.digest "tag" (default .Chart.AppVersion .Values.image.tag)) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/contabo-autoscaler-provider]
+          args:
+            - --config=/etc/contabo-autoscaler/config.yaml
+            - --worker-config=/etc/contabo-autoscaler-secret/{{ .Values.talos.keys.workerConfig }}
+            - --talosconfig=/etc/contabo-autoscaler-secret/{{ .Values.talos.keys.talosconfig }}
+            - --v={{ .Values.logLevel }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: CONTABO_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ include "cas.secretName" . | quote }}, key: {{ .Values.credentials.keys.clientID | quote }} } }
+            - name: CONTABO_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ include "cas.secretName" . | quote }}, key: {{ .Values.credentials.keys.clientSecret | quote }} } }
+            - name: CONTABO_API_USER
+              valueFrom: { secretKeyRef: { name: {{ include "cas.secretName" . | quote }}, key: {{ .Values.credentials.keys.apiUser | quote }} } }
+            - name: CONTABO_API_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "cas.secretName" . | quote }}, key: {{ .Values.credentials.keys.apiPassword | quote }} } }
+          ports:
+            - { name: metrics, containerPort: 8080, protocol: TCP }
+            - { name: health, containerPort: 8081, protocol: TCP }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/contabo-autoscaler, readOnly: true }
+            - { name: talos, mountPath: /etc/contabo-autoscaler-secret, readOnly: true }
+        - name: cluster-autoscaler
+          image: {{ include "cas.image" .Values.clusterAutoscaler.image | quote }}
+          imagePullPolicy: {{ .Values.clusterAutoscaler.image.pullPolicy }}
+          command: [./cluster-autoscaler]
+          args:
+            - --cloud-provider=externalgrpc
+            - --cloud-config=/etc/contabo-autoscaler/cloud-config.yaml
+            - --namespace={{ .Release.Namespace }}
+            - --leader-elect-resource-name={{ include "cas.fullname" . }}
+            - --status-config-map-name={{ include "cas.fullname" . }}-status
+            - --v={{ .Values.logLevel }}
+            {{- range $name, $value := .Values.clusterAutoscaler.args }}
+            - --{{ $name }}={{ $value }}
+            {{- end }}
+          ports:
+            - { name: cas-metrics, containerPort: 8085, protocol: TCP }
+          livenessProbe:
+            httpGet: { path: /health-check, port: cas-metrics }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.clusterAutoscaler.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/contabo-autoscaler, readOnly: true }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "cas.fullname" . }}
+        - name: talos
+          secret:
+            secretName: {{ .Values.talos.existingSecret }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              # The autoscaler must not run on a node that it can delete.
+              - matchExpressions:
+                  - key: autoscaler.contabo.com/node-group
+                    operator: DoesNotExist
