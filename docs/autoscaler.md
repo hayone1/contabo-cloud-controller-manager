@@ -137,9 +137,9 @@ All settings below are under `config` in the values of the Helm chart.
 | `region` | `EU` | The region of the servers. |
 | `privateNetworkId` | None | The id of the private network of the cluster. |
 | `firewallId` | None | The id of the Contabo firewall for the autoscaler nodes. |
-| `dryRun` | `false` | With `true`, the autoscaler only shows its plan. |
+| `dryRun` | `false` | With `true`, the autoscaler only shows its plan. Nodes that already exist stay, and the autoscaler does not release their servers until `dryRun` is `false` again. |
 | `nodeGroups` | None | The list of node groups. See the next table. |
-| `pool.maxServers` | `0` | The largest number of servers in the pool, for all clusters together. The autoscaler does not buy a server above this number. |
+| `pool.maxServers` | `0` | The largest number of servers in the pool, for all clusters together. The autoscaler does not buy a server above this number. Two clusters that order at the same moment can together go 1 server above this number. |
 | `pool.minRemainingTime` | `48h` | The autoscaler does not use a cancelled server that is closer to its cancel date than this time. |
 | `pool.claimSettleTime` | `15s` | The waiting time after a claim. In this time, another cluster that chose the same server becomes visible. |
 | `orders.enabled` | `false` | With `true`, the autoscaler may buy servers. |
@@ -203,11 +203,15 @@ kubectl -n contabo-autoscaler logs deployment/cas-contabo-cluster-autoscaler -c 
 | `Ready` | The node works. |
 | `NoFreeServer` | The pool has no free server, and the limits do not allow an order. |
 | `OrderRefused` | Contabo refused the order. The message shows the reason. |
-| `InstallFailed` | The installation failed 3 times. The server has the tag `cas-quarantine`. |
+| `InstallFailed` | The installation failed 3 times, or the server made no progress for 1 hour. The message shows the reason. After 3 failed installations, the server has the tag `cas-quarantine`. |
 
 After an error, the Cluster Autoscaler deletes the machine and tries again later.
 
 **Free a server from quarantine.** Check the server in the Customer Control Panel. Then remove the tag `cas-quarantine` and add the tag `cas-free`.
+
+**Remove a node group.** First, delete the pods that need the nodes of the group and wait until the autoscaler released every node. Then remove the group from `nodeGroups`. If you remove the group first, its nodes keep running, and Contabo bills their servers until you put the group back.
+
+**A server without a machine.** Every 10 minutes, the autoscaler looks for servers of the cluster that have no `ContaboMachine` object. After 1 hour, the autoscaler erases, cancels and frees such a server. The object has a name like `orphan-203873840`. If the node of the server still runs in the cluster, the autoscaler leaves the server alone, because the node can hold running pods. Drain and delete the node, and the autoscaler then releases the server.
 
 **Uninstall the autoscaler.** First, delete the pods that need the autoscaler nodes and wait until the autoscaler released every node. Then run `helm uninstall`. The uninstall keeps the `ContaboMachine` objects and their definition, because a deleted `ContaboMachine` object releases its server.
 

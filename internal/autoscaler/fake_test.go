@@ -58,7 +58,11 @@ type fakeAPI struct {
 	createErr   error // the next order returns this error
 	createLost  bool  // with createErr: Contabo still made the server
 	revokeErr   error
-	revokeLag   int // the first calls have no effect yet
+	revokeLag   int   // the first calls have no effect yet
+	tagErr      error // the next new tag returns this error
+	reinstalled func(*contabo.Instance)
+	missing     map[int64]bool // GetInstance does not find these
+	hidden      map[int64]bool // ListInstances does not show these
 	paidThrough string
 }
 
@@ -105,8 +109,10 @@ func (f *fakeAPI) ListInstances(context.Context) ([]contabo.Instance, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []contabo.Instance
-	for _, i := range f.instances {
-		out = append(out, *i)
+	for id, i := range f.instances {
+		if !f.hidden[id] {
+			out = append(out, *i)
+		}
 	}
 	return out, nil
 }
@@ -122,6 +128,9 @@ func (f *fakeAPI) GetInstance(_ context.Context, id int64) (contabo.Instance, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i, err := f.get(id)
+	if f.missing[id] {
+		err = apiErr(http.StatusNotFound)
+	}
 	if err != nil {
 		return contabo.Instance{}, err
 	}
@@ -165,6 +174,9 @@ func (f *fakeAPI) ReinstallInstance(_ context.Context, id int64, _, userData str
 	i, err := f.get(id)
 	if err == nil {
 		i.Status = "running"
+		if f.reinstalled != nil {
+			f.reinstalled(i)
+		}
 	}
 	return err
 }
@@ -257,6 +269,10 @@ func (f *fakeAPI) ListTagInstances(_ context.Context, tag int64) ([]int64, error
 func (f *fakeAPI) AssignTag(_ context.Context, tag, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.tagErr; err != nil {
+		f.tagErr = nil
+		return err
+	}
 	f.change("tag %d +%s", id, f.tagName(tag))
 	f.tags[f.tagName(tag)][id] = true
 	return nil
@@ -348,6 +364,7 @@ type fakeTalos struct {
 	kube     client.Client
 	broken   bool // never reaches maintenance mode
 	resetErr error
+	applyErr error // the configuration arrives, but the answer is lost
 	applied  map[string][]byte
 }
 
@@ -366,11 +383,14 @@ func (t *fakeTalos) Apply(ctx context.Context, address string, config []byte) er
 			id = v
 		}
 	}
-	return t.kube.Create(ctx, &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{LabelNodeGroup: "v154-eu"}},
+	if t.applyErr != nil {
+		t.broken = true // Talos left the maintenance mode
+	}
+	return errors.Join(t.applyErr, t.kube.Create(ctx, &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: name, CreationTimestamp: metav1.Time{Time: t.api.clock.now().Add(time.Minute)}, Labels: map[string]string{LabelNodeGroup: "v154-eu"}},
 		Spec:       corev1.NodeSpec{ProviderID: id},
 		Status:     corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
-	})
+	}))
 }
 
 func (t *fakeTalos) Reset(_ context.Context, address string) error {

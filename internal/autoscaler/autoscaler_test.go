@@ -13,6 +13,7 @@ import (
 	"github.com/hayone1/contabo-cloud-controller-manager/internal/autoscaler/protos"
 	"github.com/hayone1/contabo-cloud-controller-manager/internal/contabo"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -317,9 +318,11 @@ func TestMaintenance(t *testing.T) {
 	}
 	e.clock.add(orphanAge)
 	run()
-	if e.api.called("reinstall 3 talos=false") != 1 || !e.api.hasTag(3, tagFree) || e.api.called("reinstall") != 1 {
+	e.until("orphan-3", "gone")
+	if e.api.called("reset") != 1 || !e.api.hasTag(3, tagFree) || !e.api.instances[3].Cancelled() || e.api.called("cancel") != 1 {
 		t.Errorf("%v", e.api.calls)
 	}
+	e.api.instances[3].CancelDate, e.api.calls = nil, nil
 
 	e.r.Config.CancelPolicy = CancelBeforeRenewal
 	run()
@@ -455,4 +458,155 @@ func TestConfigErrors(t *testing.T) {
 	if _, err := ParseConfig([]byte("clutser: a")); err == nil {
 		t.Error("a typo must fail")
 	}
+}
+
+// orphans runs the maintenance until the provider releases unused servers.
+func (e *env) orphans() {
+	e.t.Helper()
+	for range 2 {
+		if err := e.r.maintain(e.t.Context()); err != nil {
+			e.t.Fatal(err)
+		}
+		e.clock.add(orphanAge)
+	}
+}
+
+func TestServerWithoutMachine(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.r.Config.Orders.Enabled = true
+	e.api.addServer(1, tagPool, "cas-cluster-codejourney")                     // the machine is gone
+	e.api.addServer(2, tagPool, "cas-cluster-codejourney")                     // the node still runs
+	e.api.addServer(3).DisplayName = orderPrefix + "uid-of-a-deleted-machine"  // the order was slow
+	e.api.addServer(4, tagPool, "cas-cluster-other").DisplayName = "cas-other" // another cluster
+	e.api.addServer(5).DisplayName = "a server that does not belong to a pool"
+	if err := e.kube.Create(t.Context(), &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cas-codejourney-2"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.orphans()
+	e.until("orphan-1", "gone")
+	e.until("orphan-3", "gone")
+	for _, id := range []int64{1, 3} {
+		if !e.api.hasTag(id, tagPool) || !e.api.hasTag(id, tagFree) || !e.api.instances[id].Cancelled() || e.api.hasTag(id, "cas-cluster-codejourney") {
+			t.Errorf("the server %d must be free and cancelled: %v", id, e.api.calls)
+		}
+	}
+	for _, call := range e.api.calls {
+		if f := strings.Fields(call); f[0] != "reset" && f[1] != "1" && f[1] != "3" {
+			t.Errorf("the provider changed another server: %s", call)
+		}
+	}
+}
+
+func TestLostTalosAnswerKeepsTheNode(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	e.talos.applyErr = errors.New("timeout")
+	e.until(e.machine().Name, v1alpha1.PhaseReady)
+	if e.api.called("reinstall") != 1 {
+		t.Errorf("a second installation erases a working node: %v", e.api.calls)
+	}
+}
+
+func TestWrongNotFound(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	name := e.until(e.machine().Name, v1alpha1.PhaseReady).Name
+	e.api.missing = map[int64]bool{1: true}
+	if m, err := e.once(name); err == nil || m == nil || !m.DeletionTimestamp.IsZero() {
+		t.Fatalf("the list still shows the server, so the server is not gone: %+v %v", m, err)
+	}
+	e.api.hidden = map[int64]bool{1: true}
+	e.until(name, "gone")
+}
+
+func TestOrderedServerDisappears(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.r.Config.Orders.Enabled = true
+	e.api.missing, e.api.hidden = map[int64]bool{901: true}, map[int64]bool{901: true}
+	start := e.clock.now()
+	name := e.until(e.machine().Name, v1alpha1.PhaseFailed).Name
+	if e.clock.now().Sub(start) < orderSearch || e.api.called("create") != 1 {
+		t.Fatalf("the provider must wait and must not order again: %v", e.api.calls)
+	}
+	e.delete(name)
+	if m, err := e.once(name); err != nil || m == nil {
+		t.Fatalf("the machine must remember the order: %v %v", m, err)
+	}
+	if m := e.until(e.machine().Name, v1alpha1.PhaseFailed); !strings.Contains(m.Status.Message, "maxPerDay") || e.api.called("create") != 1 {
+		t.Errorf("%+v %v", m.Status, e.api.calls)
+	}
+	e.until(name, "gone")
+	if e.clock.now().Sub(start) < 24*time.Hour {
+		t.Error("the machine forgot the order too early")
+	}
+}
+
+func TestClaimWithoutTag(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.r.Config.Orders.Enabled = true
+	e.api.addServer(1, tagPool, tagFree)
+	e.api.tagErr = apiErr(http.StatusBadGateway)
+	if m := e.until(e.machine().Name, v1alpha1.PhaseReady); m.Status.InstanceID != 1 || e.api.called("create") != 0 {
+		t.Errorf("the free server must win over an order: %v", e.api.calls)
+	}
+}
+
+func TestReleaseCancelsBeforeTheWipe(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	name := e.until(e.machine().Name, v1alpha1.PhaseReady).Name
+	e.talos.resetErr = errors.New("connection refused")
+	e.api.reinstalled = func(i *contabo.Instance) { // the first wipe does not end
+		if e.api.called("reinstall 1 talos=false") == 1 {
+			i.Status = "error"
+		}
+	}
+	e.delete(name)
+	if _, err := e.once(name); err != nil || !e.api.instances[1].Cancelled() || e.api.hasTag(1, tagFree) {
+		t.Fatalf("%v %v", err, e.api.calls)
+	}
+	e.until(name, "gone")
+	if e.api.called("reinstall 1 talos=false") != 2 || !e.api.hasTag(1, tagFree) || e.api.called("cancel") != 1 {
+		t.Errorf("%v", e.api.calls)
+	}
+}
+
+func TestRemovedNodeGroup(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	ready := e.until(e.machine().Name, v1alpha1.PhaseReady).Name
+	open := e.machine().Name
+	e.r.Config.NodeGroups = nil
+	if m, err := e.once(ready); err != nil || m == nil || m.Status.Phase != v1alpha1.PhaseReady || !m.DeletionTimestamp.IsZero() {
+		t.Errorf("a running node must stay: %+v %v", m, err)
+	}
+	e.until(open, "gone")
+}
+
+func TestDryRunKeepsMachines(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	name := e.until(e.machine().Name, v1alpha1.PhaseReady).Name
+	e.r.Config.DryRun = true
+	e.delete(name)
+	before := len(e.api.calls)
+	if m, err := e.once(name); err != nil || m == nil || len(e.api.calls) != before {
+		t.Errorf("%v %v", err, e.api.calls[before:])
+	}
+}
+
+func TestStuckMachineFails(t *testing.T) {
+	e := newEnv(t, "codejourney", nil, nil)
+	e.api.addServer(1, tagPool, tagFree)
+	e.r.Config.FirewallID = "fw-that-does-not-exist"
+	name := e.machine().Name
+	for range 5000 {
+		if m, _ := e.once(name); m.Status.Phase == v1alpha1.PhaseFailed {
+			if m.Status.ErrorCode != codeInstallFailed || !strings.Contains(m.Status.Message, "firewall") {
+				t.Errorf("%+v", m.Status)
+			}
+			return
+		}
+	}
+	t.Error("the machine never fails")
 }

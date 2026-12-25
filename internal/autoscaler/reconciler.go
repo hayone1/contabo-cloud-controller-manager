@@ -18,10 +18,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
 const (
@@ -38,9 +40,10 @@ const (
 	// order without a clear answer, before the provider orders again.
 	orderSearch  = 15 * time.Minute
 	resetTimeout = 10 * time.Minute
-	// revokeRetry keeps the provider away from a server whose cancellation
-	// could not be revoked.
-	revokeRetry = 24 * time.Hour
+	// stuckTimeout is how long a server may stay in one phase with errors.
+	stuckTimeout = time.Hour
+	// skipTime keeps the provider away from a server that did not work.
+	skipTime = 24 * time.Hour
 	// revokeTimeout is how long the provider tries to revoke a cancellation.
 	revokeTimeout = 10 * time.Minute
 	readyCheck    = 5 * time.Minute
@@ -53,12 +56,13 @@ const (
 	codeOrderRefused  = "OrderRefused"
 	codeDryRun        = "DryRun"
 	codeInstallFailed = "InstallFailed"
-	codeNoGroup       = "UnknownNodeGroup"
 )
 
 var (
 	errGone = errors.New("the instance does not exist any more")
 	errLost = errors.New("the claim token on the instance changed")
+	// errNotVisible is not a loss: Contabo confirmed the order.
+	errNotVisible = errors.New("the ordered server is not visible yet")
 )
 
 // Reconciler moves each ContaboMachine through its phases. Every step can
@@ -80,15 +84,18 @@ type Reconciler struct {
 	// choose the same server.
 	choose sync.Mutex
 	skip   map[int64]time.Time
-	// orphans holds the time when the provider first saw a pool server
-	// without a state.
+	// orphans holds the time when the provider first saw a server that no
+	// machine and no other cluster uses.
 	orphans map[int64]time.Time
 }
 
 // SetupWithManager registers the controller.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&v1alpha1.ContaboMachine{}).
+		// A change of the status must not start the next step at once. An
+		// error message in the status would otherwise skip the waiting time
+		// between two tries. The deletion of a machine changes the generation.
+		For(&v1alpha1.ContaboMachine{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 4}).
 		Complete(r)
 }
@@ -106,6 +113,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	wait, err := r.step(ctx, m)
+	if err != nil && r.stuck(m) {
+		return ctrl.Result{}, r.fail(ctx, m, codeInstallFailed, fmt.Sprintf("the server %d made no progress for %s: %s", m.Status.InstanceID, stuckTimeout, err.Error()))
+	}
 	if err != nil {
 		// Keep the reason where the owner can see it. The phase stays.
 		if msg := err.Error(); m.Status.Message != msg && m.Status.Phase != v1alpha1.PhaseFailed {
@@ -119,7 +129,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	return ctrl.Result{RequeueAfter: wait}, nil
 }
 
+// stuck reports whether the machine must give up. The Cluster Autoscaler
+// deletes a slow node only above the minimum size of the group.
+func (r *Reconciler) stuck(m *v1alpha1.ContaboMachine) bool {
+	return m.DeletionTimestamp.IsZero() && (m.Status.Phase == v1alpha1.PhasePreparing || m.Status.Phase == v1alpha1.PhaseInstalling) &&
+		r.since(m.Status.PhaseSince) > stuckTimeout
+}
+
 func (r *Reconciler) step(ctx context.Context, m *v1alpha1.ContaboMachine) (time.Duration, error) {
+	if r.Config.DryRun && (m.Status.InstanceID != 0 || m.Status.OrderedAt != nil) {
+		return readyCheck, nil // a machine from the time before the dry run
+	}
 	if !m.DeletionTimestamp.IsZero() {
 		if !controllerutil.ContainsFinalizer(m, finalizer) {
 			return 0, nil
@@ -129,9 +149,14 @@ func (r *Reconciler) step(ctx context.Context, m *v1alpha1.ContaboMachine) (time
 	if m.Status.Phase == v1alpha1.PhaseFailed {
 		return 0, nil // the Cluster Autoscaler deletes the machine
 	}
+	if m.Annotations[adoptAnnotation] != "" {
+		return r.adopt(ctx, m)
+	}
 	group := r.Config.Group(m.Spec.NodeGroup)
-	if group == nil {
-		return 0, r.fail(ctx, m, codeNoGroup, fmt.Sprintf("the configuration has no node group %q", m.Spec.NodeGroup))
+	if group == nil && m.Status.Phase != v1alpha1.PhaseJoining && m.Status.Phase != v1alpha1.PhaseReady {
+		// The Cluster Autoscaler does not know the group any more, so the
+		// Cluster Autoscaler never deletes the machine. A running node stays.
+		return 0, client.IgnoreNotFound(r.Client.Delete(ctx, m))
 	}
 	switch m.Status.Phase {
 	case v1alpha1.PhasePending:
@@ -272,7 +297,9 @@ func (r *Reconciler) order(ctx context.Context, m *v1alpha1.ContaboMachine, g *N
 		inPool[s.id()] = true
 	}
 	total, today := 0, 0
+	listed := map[int64]bool{}
 	for _, i := range instances {
+		listed[int64(i.InstanceID)] = true
 		if !inPool[int64(i.InstanceID)] && !strings.HasPrefix(i.DisplayName, orderPrefix) {
 			continue
 		}
@@ -281,8 +308,8 @@ func (r *Reconciler) order(ctx context.Context, m *v1alpha1.ContaboMachine, g *N
 			today++
 		}
 	}
-	for i := range machines { // orders without a clear answer yet
-		if s := machines[i].Status; s.OrderedAt != nil && s.InstanceID == 0 {
+	for i := range machines { // orders that the list does not show yet
+		if s := machines[i].Status; s.OrderedAt != nil && !listed[s.InstanceID] && r.since(s.OrderedAt) < 24*time.Hour {
 			total++
 			today++
 		}
@@ -368,7 +395,7 @@ func (r *Reconciler) findOrder(ctx context.Context, m *v1alpha1.ContaboMachine) 
 func (r *Reconciler) owned(ctx context.Context, m *v1alpha1.ContaboMachine) (contabo.Instance, error) {
 	i, err := r.API.GetInstance(ctx, m.Status.InstanceID)
 	if contabo.IsNotFound(err) {
-		return i, errGone
+		return i, r.confirmGone(ctx, m)
 	}
 	if err != nil {
 		return i, err
@@ -392,6 +419,27 @@ func (r *Reconciler) owned(ctx context.Context, m *v1alpha1.ContaboMachine) (con
 	return i, r.API.SetDisplayName(ctx, s.id(), m.Status.ClaimToken)
 }
 
+// confirmGone checks an answer "not found" against the list of all instances.
+// A wrong answer would make the provider forget a server that costs money.
+func (r *Reconciler) confirmGone(ctx context.Context, m *v1alpha1.ContaboMachine) error {
+	instances, err := r.API.ListInstances(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(instances, func(i contabo.Instance) bool { return int64(i.InstanceID) == m.Status.InstanceID }) {
+		return fmt.Errorf("contabo lists the server %d but does not find the server", m.Status.InstanceID)
+	}
+	if ordered(m) && r.since(m.Status.OrderedAt) < orderSearch {
+		return errNotVisible
+	}
+	return errGone
+}
+
+// ordered reports whether Contabo confirmed an order for the machine.
+func ordered(m *v1alpha1.ContaboMachine) bool {
+	return m.Status.OrderedAt != nil && strings.HasPrefix(m.Status.ClaimToken, orderPrefix)
+}
+
 // again gives up the server and starts from the beginning.
 func (r *Reconciler) again(ctx context.Context, m *v1alpha1.ContaboMachine, reason string) (time.Duration, error) {
 	m.Status = v1alpha1.ContaboMachineStatus{}
@@ -400,12 +448,19 @@ func (r *Reconciler) again(ctx context.Context, m *v1alpha1.ContaboMachine, reas
 
 // lost handles an instance that is gone or that another cluster took.
 func (r *Reconciler) lost(ctx context.Context, m *v1alpha1.ContaboMachine, cause error) (time.Duration, error) {
+	if errors.Is(cause, errNotVisible) {
+		return 30 * time.Second, nil
+	}
 	if errors.Is(cause, errLost) {
 		if err := r.pool().removeTag(ctx, m.Status.InstanceID, clusterTag(r.Config.Cluster)); err != nil {
 			return 0, err
 		}
 	} else if !errors.Is(cause, errGone) {
 		return 0, cause
+	} else if ordered(m) {
+		// A new try could buy a second server, so the machine keeps the time
+		// of the order and gives up.
+		return 0, r.fail(ctx, m, codeOrderRefused, fmt.Sprintf("the ordered server %d disappeared", m.Status.InstanceID))
 	}
 	return r.again(ctx, m, cause.Error())
 }
@@ -422,6 +477,12 @@ func (r *Reconciler) claiming(ctx context.Context, m *v1alpha1.ContaboMachine) (
 	switch {
 	case !ok:
 		return r.lost(ctx, m, errGone)
+	case s.DisplayName == m.Status.ClaimToken && s.free():
+		// The provider wrote the name, but the tag failed.
+		if err := r.pool().addTag(ctx, s.id(), clusterTag(r.Config.Cluster)); err != nil {
+			return 0, err
+		}
+		return settle, r.enter(ctx, m, v1alpha1.PhaseClaiming, "waiting for other claims")
 	case s.DisplayName != m.Status.ClaimToken || s.tags[tagQuarantine] || !s.tags[clusterTag(r.Config.Cluster)]:
 		return r.lost(ctx, m, errLost)
 	case len(s.clusters()) > 1:
@@ -514,14 +575,25 @@ func (r *Reconciler) revoke(ctx context.Context, i contabo.Instance) error {
 	return r.pool().removeTag(ctx, id, tagCancelled)
 }
 
-// giveBack returns a claimed server that the provider did not change.
-func (r *Reconciler) giveBack(ctx context.Context, m *v1alpha1.ContaboMachine) (time.Duration, error) {
+// avoid keeps the provider away from a server for some time.
+func (r *Reconciler) avoid(id int64) {
 	r.choose.Lock()
+	defer r.choose.Unlock()
 	if r.skip == nil {
 		r.skip = map[int64]time.Time{}
 	}
-	r.skip[m.Status.InstanceID] = r.Now().Add(revokeRetry)
-	r.choose.Unlock()
+	r.skip[id] = r.Now().Add(skipTime)
+}
+
+// giveBack returns a claimed server that the provider did not change.
+func (r *Reconciler) giveBack(ctx context.Context, m *v1alpha1.ContaboMachine) (time.Duration, error) {
+	r.avoid(m.Status.InstanceID)
+	if r.Config.CancelPolicy == CancelImmediate {
+		// A revoke that seemed to fail can still have an effect.
+		if err := r.cancel(ctx, m.Status.InstanceID); err != nil {
+			return 0, err
+		}
+	}
 	if err := r.markFree(ctx, m.Status.InstanceID); err != nil {
 		return 0, err
 	}
@@ -634,6 +706,17 @@ func (r *Reconciler) installing(ctx context.Context, m *v1alpha1.ContaboMachine,
 	if err != nil {
 		return r.lost(ctx, m, err)
 	}
+	if m.Status.Configured {
+		// Talos can take the configuration although the provider got no answer
+		// or crashed. Another installation would erase a working node.
+		joined, err := r.joined(ctx, m)
+		if err != nil {
+			return 0, err
+		}
+		if joined {
+			return time.Second, r.enter(ctx, m, v1alpha1.PhaseJoining, "waiting for the node")
+		}
+	}
 	if !r.Talos.InMaintenance(ctx, i.IPConfig.V4.IP) {
 		if passed > installTimeout {
 			return r.reinstall(ctx, m, "Talos did not start")
@@ -641,6 +724,16 @@ func (r *Reconciler) installing(ctx context.Context, m *v1alpha1.ContaboMachine,
 		return poll, nil
 	}
 	return poll, r.configure(ctx, m, g, i)
+}
+
+// joined reports whether the server registered its node after the current
+// installation. The old system can still answer in the first seconds.
+func (r *Reconciler) joined(ctx context.Context, m *v1alpha1.ContaboMachine) (bool, error) {
+	node := &corev1.Node{}
+	if err := r.Reader.Get(ctx, client.ObjectKey{Name: m.Status.NodeName}, node); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return node.CreationTimestamp.After(m.Status.PhaseSince.Add(installGrace)), nil
 }
 
 func (r *Reconciler) configure(ctx context.Context, m *v1alpha1.ContaboMachine, g *NodeGroup, i contabo.Instance) error {

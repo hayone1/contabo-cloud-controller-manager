@@ -121,7 +121,7 @@ The Contabo API also lists the history of tag assignments (`GET /v1/tags/assignm
 
 The provider buys a server only when no free server fits and the limits of the owner allow the order.
 
-1. Check the limits: `orders.enabled` must be `true`, and the orders of the last 24 hours must be fewer than `orders.maxPerDay`. The provider counts the pool servers with a creation date in the last 24 hours, so a restart does not reset the limit. The pool must also stay at or below `pool.maxServers`.
+1. Check the limits: `orders.enabled` must be `true`, and the orders of the last 24 hours must be fewer than `orders.maxPerDay`. The provider counts the pool servers with a creation date in the last 24 hours, so a restart does not reset the limit. The pool must also stay at or below `pool.maxServers`. Two clusters that order at the same moment do not see the order of each other, so the pool can then grow 1 server above `pool.maxServers` for each additional cluster.
 2. Search for a server with the display name `cas-order-<ContaboMachine uid>`. If such a server exists, an earlier run already bought the server, and the provider uses that server.
 3. Write the time of the order into the `ContaboMachine` object, and then send the order. The order holds the product, the region, a period of 1 month, the Ubuntu image, the private networking add-on and the display name `cas-order-<ContaboMachine uid>`.
 4. Add the tags `cas-pool` and `cas-cluster-<cluster>` at once. Continue with step 4 of "Scale up".
@@ -135,10 +135,10 @@ A crash between steps 3 and 4 is safe. A new instance can take a few minutes to 
 The Cluster Autoscaler drains the node and then calls `NodeGroupDeleteNodes`.
 
 1. The provider deletes the `ContaboMachine` object. A finalizer keeps the object in Kubernetes until the last step is done.
-2. The provider resets Talos through the Talos API. The reset removes all partitions and file systems from the system disk and turns the server off. If the reset does not work, the provider reinstalls the server with plain Ubuntu instead. A server that never received a worker configuration holds no secrets, but Talos can still wait for a configuration from anyone. The provider therefore reinstalls such a server with Ubuntu too, while the firewall still protects the server. Turning the server off is not enough, because Contabo starts the server again in step 4.
-3. The provider deletes the Kubernetes node object.
-4. The provider removes the server from the private network and from the firewall of the cluster.
-5. The provider cancels the server, as the setting `cancelPolicy` says (see the next section), and adds the tag `cas-cancelled`.
+2. With the policy `immediate`, the provider cancels the server (see the next section) and adds the tag `cas-cancelled`. The cancellation comes before the wipe, so a wipe that never ends cannot cost another month. Contabo still allows a reinstall of a cancelled server.
+3. The provider resets Talos through the Talos API. The reset removes all partitions and file systems from the system disk and turns the server off. If the reset does not work, the provider reinstalls the server with plain Ubuntu instead. A server that never received a worker configuration holds no secrets, but Talos can still wait for a configuration from anyone. The provider therefore reinstalls such a server with Ubuntu too, while the firewall still protects the server. Turning the server off is not enough, because Contabo starts the server again in step 5.
+4. The provider deletes the Kubernetes node object.
+5. The provider removes the server from the private network and from the firewall of the cluster.
 6. The provider adds the tag `cas-free`, writes a neutral display name, and removes the tag `cas-cluster-<cluster>`.
 7. The provider removes the finalizer.
 
@@ -160,8 +160,15 @@ Contabo bills a server for the whole month in advance. A cancellation takes effe
 | Contabo refuses an order, for example because the product is not available or the payment fails. | The provider reports the error class `OutOfResources` on the node. The Cluster Autoscaler then pauses the node group and tries another node group. |
 | A bought server does not start within 30 minutes. | The provider reports an error. The Cluster Autoscaler deletes the machine, and the provider puts the server into the pool, because the month is paid. |
 | The reinstall or the Talos API fails. | The provider tries the step 2 more times. After the third failure, the provider adds `cas-quarantine` and reports the error. |
-| The node does not become `Ready` within 15 minutes. | The provider installs the server again, 2 more times at most. The Cluster Autoscaler gives up after `--max-node-provision-time` and deletes the node. The normal scale down path then wipes the server and makes the server free again. |
+| The node does not become `Ready` within 15 minutes. | The provider installs the server again, 2 more times at most. The Cluster Autoscaler gives up after `--max-node-provision-time` and deletes the node. The normal scale down path then wipes the server and makes the server free again. The provider chooses another server for the next 24 hours, if there is one. |
 | The provider crashes during a step. | On start, the provider reads every `ContaboMachine` object and every pool server and continues each object at its recorded step. |
+| Talos takes the configuration, but the provider gets no answer or crashes. | The provider looks for the node in Kubernetes before the provider installs the server again. A working node is never erased. |
+| A server of the cluster has no `ContaboMachine` object, or a server of an order appears after the search ended. | After 1 hour, the provider releases the server as in "Scale down". If the node of the server still exists in Kubernetes, the provider only writes a message to its log. |
+| Contabo answers that a server does not exist, although the server exists. | The provider compares the answer with the list of all servers. The provider forgets a server only when both answers agree. |
+| Contabo confirms an order, but the server never appears. | The provider waits 15 minutes and then reports an error. The provider remembers the order for 24 hours, so the order counts for `orders.maxPerDay`. |
+| A server makes no progress for 1 hour, for example because a setting is wrong. | The provider reports the error `InstallFailed`, and the Cluster Autoscaler deletes the machine. |
+| The wipe by reinstall does not end within 30 minutes. | The provider records the Event `WipeSlow` and starts the reinstall again. The server is already cancelled at that time. |
+| Someone removes a node group from the configuration. | Running nodes of the group stay. The provider releases servers of the group that are not nodes yet. |
 | Another cluster wins the claim. | The provider chooses another server. |
 | The revoke fails. | The provider skips the server for 24 hours and chooses another server. |
 | A member gets a cancel date, for example from a person in the control panel. | The provider revokes the cancellation within 5 minutes. If the revoke fails, the provider tries again and records the Kubernetes Event `CancelledMember` with the cancel date. Contabo deletes the server on that date, and the Cluster Autoscaler then adds another node. |
