@@ -215,6 +215,7 @@ After an error, the Cluster Autoscaler deletes the machine and tries again later
 
 - The autoscaler works only with Talos Linux.
 - One node group holds servers of one product in one region.
+- The autoscaler removes all file systems from a released server, but the autoscaler does not write over every block of the disk. Share a pool only between clusters whose administrators trust each other.
 - Do not keep data only on the disk of an autoscaler node, for example a Longhorn replica. The autoscaler erases the disk when the node leaves the cluster. Give the node group a taint to keep such pods away.
 - Do not send public traffic to an autoscaler node. The nodes and their public addresses change.
 - The Contabo API has no limited credentials. Everybody who can read the Secret `contabo-api` can buy, cancel and erase every server of the account.

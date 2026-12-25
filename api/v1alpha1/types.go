@@ -108,7 +108,7 @@ func (l *ContaboMachineList) DeepCopyObject() runtime.Object {
 		return nil
 	}
 	out := *l
-	l.ListMeta.DeepCopyInto(&out.ListMeta)
+	l.DeepCopyInto(&out.ListMeta) // of the list metadata
 	out.Items = make([]ContaboMachine, len(l.Items))
 	for i := range l.Items {
 		out.Items[i] = *l.Items[i].DeepCopy()

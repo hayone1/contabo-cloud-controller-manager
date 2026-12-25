@@ -21,6 +21,8 @@ const (
 	wipeReinstall = "reinstall"
 	wipeDone      = "done"
 
+	wipeGrace = 2 * time.Minute
+
 	maintenanceEvery = 10 * time.Minute
 	orphanAge        = time.Hour
 )
@@ -109,7 +111,7 @@ func (r *Reconciler) finish(ctx context.Context, m *v1alpha1.ContaboMachine) err
 }
 
 // wipe removes the secrets of the cluster from the server. A Talos reset
-// erases the whole disk and turns the server off. Without a working Talos
+// removes all file systems from the disk and turns the server off. Without a working Talos
 // API, the provider reinstalls Ubuntu. A wait of 0 means that the wipe is done.
 func (r *Reconciler) wipe(ctx context.Context, m *v1alpha1.ContaboMachine, i contabo.Instance) (time.Duration, error) {
 	id := m.Status.InstanceID
@@ -150,8 +152,9 @@ func (r *Reconciler) wipe(ctx context.Context, m *v1alpha1.ContaboMachine, i con
 		}
 		return poll, nil
 	case wipeReinstall:
-		// Contabo needs a moment before the status shows the installation.
-		if passed > installGrace && i.Status == "running" {
+		// Contabo reports "running" before the installation starts. In the live
+		// tests, the old system still answered for up to 50 seconds.
+		if passed > wipeGrace && i.Status == "running" {
 			return 0, set(wipeDone)
 		}
 		return poll, nil

@@ -135,7 +135,7 @@ A crash between steps 3 and 4 is safe. A new instance can take a few minutes to 
 The Cluster Autoscaler drains the node and then calls `NodeGroupDeleteNodes`.
 
 1. The provider deletes the `ContaboMachine` object. A finalizer keeps the object in Kubernetes until the last step is done.
-2. The provider resets Talos through the Talos API. The reset erases the whole disk and turns the server off, so no secret of the cluster stays on a free server. If the reset does not work, the provider reinstalls the server with plain Ubuntu instead. A server that never received a worker configuration needs no wipe, and the provider only stops the server.
+2. The provider resets Talos through the Talos API. The reset removes all partitions and file systems from the system disk and turns the server off. If the reset does not work, the provider reinstalls the server with plain Ubuntu instead. A server that never received a worker configuration needs no wipe, and the provider only stops the server.
 3. The provider deletes the Kubernetes node object.
 4. The provider removes the server from the private network and from the firewall of the cluster.
 5. The provider cancels the server, as the setting `cancelPolicy` says (see the next section), and adds the tag `cas-cancelled`.
@@ -172,7 +172,7 @@ Contabo bills a server for the whole month in advance. A cancellation takes effe
 
 - **The worker configuration is a secret.** The worker configuration contains the cluster certificate authority and the join token. The Terraform module stores the configuration in a Kubernetes Secret for the provider. The provider sends the configuration only to the Talos API of the new node. The connection uses TLS, but a new node has no certificate that the provider could check. Someone who controls the network between the 2 servers could therefore read the configuration. The Terraform module and `talosctl apply-config --insecure` have the same limit. The configuration must never go into the user data of a server or into an Image Factory schematic, because Contabo and the Image Factory store these values.
 - **Talos maintenance mode is open.** Talos accepts a configuration from anyone during the first minutes after the installation. The provider therefore assigns the Contabo firewall for autoscaler nodes before the provider starts Talos. The firewall must allow port 50000 only from the addresses of the cluster.
-- **A free server holds no data.** The reset in "Scale down" erases the disk before another cluster can claim the server.
+- **A free server holds no data.** The reset in "Scale down" removes all file systems before another cluster can claim the server. The reset asks the disk to discard all data, but Talos does not write over every block. Someone with root access to the raw disk could perhaps still find old data. All clusters of a pool belong to the same Contabo account, so the design accepts this limit.
 - **The provider can erase nodes.** The reset needs a talosconfig with the role `os:admin`. Anyone who can read this Secret controls every node of the cluster. The gRPC connection between the Cluster Autoscaler and the provider has no password, so both programs run in one pod and use only the loopback address.
 - **The credentials can do everything.** The Contabo API has no limited tokens. The provider uses the same credentials as the cloud controller manager. Anyone with these credentials can buy and cancel servers.
 
