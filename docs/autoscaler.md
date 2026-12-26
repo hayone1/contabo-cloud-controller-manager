@@ -21,9 +21,9 @@ When a pod does not fit, the autoscaler works through these steps:
 When a node is not needed any more, the autoscaler works through these steps:
 
 1. The autoscaler moves the pods to other nodes.
-2. The autoscaler erases the disk of the server and removes the node from the cluster.
-3. The autoscaler removes the server from the private network and from the firewall of the cluster.
-4. The autoscaler cancels the server. Contabo keeps the server until the end of the paid month.
+2. The autoscaler cancels the server. Contabo keeps the server until the end of the paid month.
+3. The autoscaler erases the disk of the server and removes the node from the cluster.
+4. The autoscaler removes the server from the private network and from the firewall of the cluster.
 5. The autoscaler marks the server as free. Until the end of the paid month, every cluster in the same Contabo account can use the server.
 
 ## The tags of the pool
@@ -55,6 +55,10 @@ You need these things:
 - **The Talos firewall of the existing nodes accepts the whole private network.** A new node gets an address from the private network that nobody knows in advance. If the Talos firewall only accepts the addresses of the existing nodes, the new node cannot join.
 - A Talos worker configuration of the cluster. The configuration must not contain settings of one single node, for example a host name, an address or a volume for a disk that the new servers do not have. `kubelet` must select its address from the range of the private network.
 - A talosconfig with the role `os:admin`. The autoscaler uses the talosconfig only to erase a server.
+
+## Install the autoscaler with Terraform
+
+If the module [terraform-contabo-kubernetes](https://github.com/hayone1/terraform-contabo-kubernetes) 0.3.0 or newer manages your cluster, set the input `autoscaler` of the module. The module then makes the firewall, the worker configuration and the Secrets, and installs the Helm chart. The section "Add and remove nodes automatically" in the README of the module shows an example. Skip the next section in that case.
 
 ## Install the autoscaler
 
@@ -167,6 +171,25 @@ Each node group has these settings:
 | `taints` | None | The Kubernetes taints of the nodes. |
 
 If `reserved` is too small, the autoscaler believes that a pod fits on a new node although the pod does not fit. The autoscaler then adds a node, and the pod still waits.
+
+## Let a pod use an autoscaler node
+
+If the node group has a taint, only pods with a matching toleration can start or use an autoscaler node. For example, a node group with the taint `{ key: burst, value: "true", effect: NoSchedule }` needs this toleration in the pod:
+
+```yaml
+tolerations:
+  - key: burst
+    operator: Exists
+    effect: NoSchedule
+```
+
+The pod also needs CPU and memory requests, because the autoscaler compares the requests with the free space on the nodes. The pod still uses an existing node when the pod fits there. To force the pod onto an autoscaler node, add the node selector `autoscaler.contabo.com/node-group: <name of the node group>`.
+
+## Upgrade the cluster
+
+- **Kubernetes.** `talosctl upgrade-k8s` also upgrades the running autoscaler nodes. After the upgrade, put the new worker configuration into the Secret and restart the autoscaler, so that new nodes start with the new version. Set `clusterAutoscaler.image.tag` to the same minor version as the cluster. The Terraform module does these steps for you, except for the image tag.
+- **Talos.** Change `install.talosVersion`. Only new nodes get the new version. To replace a running node, move its pods away and wait until the autoscaler removes the node.
+- **`talosctl health` with lists of nodes.** The command fails with `unexpected nodes with IPs` when an autoscaler node is not in the list. Add the private addresses of the autoscaler nodes to `--worker-nodes`.
 
 ## Choose when to cancel
 
