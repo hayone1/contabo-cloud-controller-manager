@@ -1,0 +1,3 @@
+# Artifact Hub repository metadata. The workflow artifacthub.yml pushes this
+# file to GHCR as the tag "artifacthub.io". See docs/releasing.md.
+repositoryID: 1120667a-35aa-49b7-83e0-c1239caecb66
