@@ -79,8 +79,7 @@
     },
     "logLevel": {
       "type": "integer",
-      "minimum": 0,
-      "maximum": 10
+      "minimum": 0
     },
     "serviceAccount": {
       "type": "object",

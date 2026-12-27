@@ -11,7 +11,7 @@ This page is for the maintainers of the project. The section [Check a release](#
 
 ## Check a release
 
-The project signs every image and every chart with [cosign](https://github.com/sigstore/cosign). The signature proves that the release workflow of this repository made the file. This command checks a chart:
+The project signs every image and every chart with [cosign](https://github.com/sigstore/cosign). The signature proves that the release workflow of this repository made the file.
 
 You need cosign 3 or newer. Cosign 2 cannot read the new signature format and prints `no signatures found`. This command checks a chart:
 
