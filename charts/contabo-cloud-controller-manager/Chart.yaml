@@ -2,13 +2,14 @@ apiVersion: v2
 name: contabo-cloud-controller-manager
 description: Kubernetes cloud controller manager for Contabo. It sets the provider ID, the addresses and the location of nodes, and it manages Services of type LoadBalancer on the Contabo load balancer. The load balancer is part of Contabo Labs and is not stable.
 type: application
-# The chart version and the app version move together: chart 0.2.0 runs image 0.2.0.
-version: 0.2.0
-appVersion: "0.2.0"
+# The chart version and the app version move together: chart 0.2.1 runs image 0.2.1.
+version: 0.2.1
+appVersion: "0.2.1"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/hayone1/contabo-cloud-controller-manager
 sources:
   - https://github.com/hayone1/contabo-cloud-controller-manager
+icon: https://raw.githubusercontent.com/kubernetes/kubernetes/master/logo/logo.png
 keywords:
   - contabo
   - cloud-controller-manager
@@ -21,9 +22,19 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/category: networking
   artifacthub.io/prerelease: "true"
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/hayone1/contabo-cloud-controller-manager#readme
+    - name: Verify a release (cosign)
+      url: https://github.com/hayone1/contabo-cloud-controller-manager/blob/main/docs/releasing.md#check-a-release
+  artifacthub.io/changes: |
+    - kind: added
+      description: A values schema. Helm now rejects misspelled settings and wrong types before the installation.
+    - kind: added
+      description: A README for the chart.
   artifacthub.io/images: |
     - name: contabo-cloud-controller-manager
-      image: ghcr.io/hayone1/contabo-cloud-controller-manager:0.2.0
+      image: ghcr.io/hayone1/contabo-cloud-controller-manager:0.2.1
       platforms:
         - linux/amd64
         - linux/arm64

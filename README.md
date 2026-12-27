@@ -1,5 +1,11 @@
 # Contabo cloud controller manager
 
+[![CI](https://github.com/hayone1/contabo-cloud-controller-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/hayone1/contabo-cloud-controller-manager/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/hayone1/contabo-cloud-controller-manager/badge)](https://scorecard.dev/viewer/?uri=github.com/hayone1/contabo-cloud-controller-manager)
+[![Artifact Hub: controller](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/contabo-cloud-controller-manager)](https://artifacthub.io/packages/search?repo=contabo-cloud-controller-manager)
+[![Artifact Hub: autoscaler](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/contabo-cluster-autoscaler)](https://artifacthub.io/packages/search?repo=contabo-cluster-autoscaler)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 The Contabo cloud controller manager connects a Kubernetes cluster to the Contabo API. The controller gives each node the data of its Contabo instance: the provider ID, the addresses, the product and the location. The controller also makes a Contabo load balancer for a Service of type `LoadBalancer`.
 
 > [!WARNING]
@@ -191,6 +197,8 @@ make build       # build the binaries into ./bin
 ```
 
 The unit tests use a fake Contabo API. The tests need no Contabo account.
+
+The page [Releases and Artifact Hub](docs/releasing.md) explains how to make and check a release.
 
 ## Cluster autoscaler
 

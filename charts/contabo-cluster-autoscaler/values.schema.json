@@ -1,0 +1,369 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "description": "The image tag. Empty: the default of the chart."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$",
+          "description": "An image digest. A digest wins over the tag."
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "credentials": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "The name of an existing Secret with the credentials of the Contabo API."
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clientID": {
+              "type": "string"
+            },
+            "clientSecret": {
+              "type": "string"
+            },
+            "apiUser": {
+              "type": "string"
+            },
+            "apiPassword": {
+              "type": "string"
+            }
+          }
+        },
+        "clientID": {
+          "type": "string"
+        },
+        "clientSecret": {
+          "type": "string"
+        },
+        "apiUser": {
+          "type": "string"
+        },
+        "apiPassword": {
+          "type": "string"
+        }
+      }
+    },
+    "logLevel": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "podLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "securityContext": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cluster": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "privateNetworkId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "firewallId": {
+          "type": "string"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "description": "With true, the autoscaler only shows its plan."
+        },
+        "nodeGroups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "productId": {
+                "type": "string"
+              },
+              "minSize": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxSize": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "capacity": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "reserved": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "taints": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        "pool": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxServers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minRemainingTime": {
+              "type": "string",
+              "description": "A duration, for example 48h."
+            },
+            "claimSettleTime": {
+              "type": "string",
+              "description": "A duration, for example 48h."
+            }
+          }
+        },
+        "orders": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "With true, the autoscaler may buy servers. Servers cost money."
+            },
+            "maxPerDay": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "period": {
+              "type": "integer",
+              "enum": [
+                1,
+                12,
+                24
+              ]
+            }
+          }
+        },
+        "cancelPolicy": {
+          "type": "string",
+          "enum": [
+            "immediate",
+            "beforeRenewal",
+            "never"
+          ]
+        },
+        "renewalMargin": {
+          "type": "string",
+          "description": "A duration, for example 48h."
+        },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "imageId": {
+              "type": "string"
+            },
+            "disk": {
+              "type": "string"
+            },
+            "talosVersion": {
+              "type": "string"
+            },
+            "factoryUrl": {
+              "type": "string"
+            },
+            "installerImage": {
+              "type": "string"
+            },
+            "extensions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kernelArgs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "nameservers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "privateInterface": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "The configuration of the provider. docs/autoscaler.md describes every setting."
+    },
+    "talos": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "The name of an existing Secret with the Talos files."
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workerConfig": {
+              "type": "string"
+            },
+            "talosconfig": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "clusterAutoscaler": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string",
+              "description": "The version of the Cluster Autoscaler. The tag is required when no digest is set."
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(sha256:[a-f0-9]{64})?$",
+              "description": "An image digest. A digest wins over the tag."
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "args": {
+          "type": "object",
+          "description": "Flags of the Cluster Autoscaler without the leading hyphens.",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "resources": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

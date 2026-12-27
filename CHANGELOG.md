@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.1 (2026-12-27)
+
+This release only changes the Helm charts and the documentation. The programs in the image work as before.
+
+- Both charts have a values schema. Helm now stops with an error when a setting has a wrong type, or when a setting inside a group such as `config` has a wrong name. Earlier, some of these mistakes had no visible effect.
+- Both charts have a README, so Artifact Hub can show the installation steps.
+- The page [Releases and Artifact Hub](docs/releasing.md) explains how to check the signature of a release.
+
 ## v0.2.0 (2026-12-25)
 
 This release adds a cluster autoscaler for Talos clusters. The cloud controller manager only gets newer libraries.
