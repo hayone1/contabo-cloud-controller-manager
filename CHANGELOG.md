@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.1 (not released yet)
+## v0.2.1 (2026-12-27)
 
 This release only changes the Helm charts and the documentation. The programs in the image work as before.
 
