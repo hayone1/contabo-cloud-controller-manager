@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "description": "The image tag. Empty: the default of the chart."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$",
+          "description": "An image digest. A digest wins over the tag."
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "credentials": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "The name of an existing Secret with the credentials of the Contabo API."
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clientID": {
+              "type": "string"
+            },
+            "clientSecret": {
+              "type": "string"
+            },
+            "apiUser": {
+              "type": "string"
+            },
+            "apiPassword": {
+              "type": "string"
+            }
+          }
+        },
+        "clientID": {
+          "type": "string"
+        },
+        "clientSecret": {
+          "type": "string"
+        },
+        "apiUser": {
+          "type": "string"
+        },
+        "apiPassword": {
+          "type": "string"
+        }
+      }
+    },
+    "logLevel": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "podLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "securityContext": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "clusterName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The name of the cluster. The name becomes part of the name of each load balancer."
+    },
+    "controllers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The controllers to run. \"*\" runs every controller."
+    },
+    "contabo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apiURL": {
+          "type": "string"
+        },
+        "authURL": {
+          "type": "string"
+        }
+      }
+    },
+    "loadBalancer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acceptLabsConditions": {
+          "type": "boolean",
+          "description": "With true, you accept the no-SLA notice of Contabo Labs and the general terms of Contabo."
+        },
+        "region": {
+          "type": "string"
+        }
+      }
+    },
+    "securePort": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "hostNetwork": {
+      "type": "boolean"
+    },
+    "extraArgs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "extraEnv": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    }
+  }
+}
